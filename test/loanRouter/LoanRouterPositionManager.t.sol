@@ -163,32 +163,6 @@ contract LoanRouterPositionManagerTest is BaseLoanRouterTest {
     /*------------------------------------------------------------------------*/
 
     /**
-     * @notice Deploy the real AbsoluteFeeModel from the loan-router artifacts so an
-     *         origination fee is computed by a genuine fee model rather than a sentinel.
-     */
-    function _deployAbsoluteFeeModel() internal returns (address) {
-        string memory json = vm.readFile("externalOut/AbsoluteFeeModel.sol/AbsoluteFeeModel.json");
-        return _deployFromHex(vm.parseJsonString(json, ".bytecode.object"), "");
-    }
-
-    /**
-     * @notice Deploy the real SimpleInterestRateModel, linking ScheduleLogic
-     * @return Interest rate model address
-     */
-    function _deploySimpleInterestRateModel() internal returns (address) {
-        /* Deploy ScheduleLogic which the model links against */
-        address scheduleLogicLib = _deployFromHex(
-            vm.parseJsonString(vm.readFile("externalOut/ScheduleLogic.sol/ScheduleLogic.json"), ".bytecode.object"), ""
-        );
-
-        /* Read, link, and deploy the model */
-        string memory json = vm.readFile("externalOut/SimpleInterestRateModel.sol/SimpleInterestRateModel.json");
-        bytes memory modelHex = bytes(vm.parseJsonString(json, ".bytecode.object"));
-        _linkLibrary(modelHex, json, "src/ScheduleLogic.sol", "ScheduleLogic", scheduleLogicLib);
-        return _deployFromHex(string(modelHex), "");
-    }
-
-    /**
      * @notice Originate a USDai loan through the real LoanRouterV2 with an Origination fee
      *         whose recipient is the StakedUSDai position manager. The router computes the
      *         fee with AbsoluteFeeModel, transfers it to StakedUSDai, and invokes the real
@@ -204,7 +178,7 @@ contract LoanRouterPositionManagerTest is BaseLoanRouterTest {
     function _originateLoanWithOriginationFee(
         uint256 principal
     ) internal returns (uint256 fee) {
-        address feeModel = _deployAbsoluteFeeModel();
+        feeModel = _deployAbsoluteFeeModel();
 
         /* Build loan terms; redirect the origination fee to a real model paid to StakedUSDai */
         ILoanRouterV2.LoanTermsV2 memory loanTerms = createLoanTerms(principal, collateralTokenIds, address(usdai));

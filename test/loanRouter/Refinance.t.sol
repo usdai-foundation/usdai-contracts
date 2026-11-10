@@ -7,8 +7,6 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 import {Vm} from "forge-std/Vm.sol";
 
-import {ICollateralTimelock} from "@usdai-loan-router-contracts/interfaces/ICollateralTimelock.sol";
-import {IDepositTimelock} from "@usdai-loan-router-contracts/interfaces/IDepositTimelock.sol";
 import {ILoanRouterV2} from "@usdai-loan-router-contracts/interfaces/ILoanRouterV2.sol";
 import {ILoanRouterV2Hooks} from "@usdai-loan-router-contracts/interfaces/ILoanRouterV2Hooks.sol";
 
@@ -32,10 +30,6 @@ contract RefinanceTest is BaseLoanRouterTest {
     /* Constants */
     /*------------------------------------------------------------------------*/
 
-    /* StakedUSDai loans storage location (erc7201:stakedUSDai.loans) */
-    bytes32 internal constant LOANS_STORAGE_LOCATION =
-        0xeedf9bea8709bd441d5da250df505e80fc82bec74f9f1df28edf19fa1ed4bd00;
-
     /* Old loan principal */
     uint256 internal constant OLD_PRINCIPAL = 50_000_000 ether;
 
@@ -56,10 +50,6 @@ contract RefinanceTest is BaseLoanRouterTest {
 
     /* Loan router admin fee rate on accrued interest (1%) */
     uint256 internal constant ADMIN_FEE_RATE = 100;
-
-    /* Fee and interest rate models */
-    address internal feeModel;
-    address internal rateModel;
 
     /*------------------------------------------------------------------------*/
     /* Snapshot */
@@ -516,130 +506,6 @@ contract RefinanceTest is BaseLoanRouterTest {
     }
 
     /**
-     * @notice Originate a USDai loan through the real LoanRouterV2 with StakedUSDai as the lender
-     * @param principal Principal amount in USDai
-     * @param rate Origination rate per second scaled by 1e18
-     * @return terms Loan terms
-     * @return loanTermsHash Loan terms hash
-     */
-    function _originateLoan(
-        uint256 principal,
-        uint256 rate
-    ) internal returns (ILoanRouterV2.LoanTermsV2 memory terms, bytes32 loanTermsHash) {
-        /* Build standard terms with the origination rate */
-        terms = createLoanTerms(principal, collateralTokenIds, address(usdai));
-        terms.trancheSpecs[0].rate = rate;
-
-        /* Point the fee and rate specs at real models */
-        terms.feeSpecs[0].model = feeModel;
-        terms.interestRateSpec.model = rateModel;
-        terms.interestRateSpec.options = abi.encode(false, uint64(GRACE_PERIOD_DURATION), uint256(GRACE_PERIOD_RATE));
-
-        /* Hash the loan terms */
-        loanTermsHash = _loanHash(terms);
-
-        /* Borrower escrows the collateral into the collateral timelock */
-        vm.prank(users.borrower);
-        ICollateralTimelock(address(collateralTimelock)).deposit(
-            address(loanRouter), loanTermsHash, address(testNFT), terms.collateralTokenIds, terms.expiration
-        );
-
-        /* Fund StakedUSDai with the principal and deposit it into the deposit timelock */
-        deal(address(usdai), address(stakedUsdai), IERC20(address(usdai)).balanceOf(address(stakedUsdai)) + principal);
-        vm.startPrank(address(stakedUsdai));
-        IERC20(address(usdai)).approve(address(depositTimelock), principal);
-        IDepositTimelock(address(depositTimelock)).deposit(
-            address(loanRouter), loanTermsHash, address(usdai), principal, terms.expiration
-        );
-        vm.stopPrank();
-
-        /* Build the deposit info for the deposit timelock */
-        ILoanRouterV2.LenderDepositInfo[] memory depositInfos = new ILoanRouterV2.LenderDepositInfo[](1);
-        depositInfos[0] =
-            ILoanRouterV2.LenderDepositInfo({depositType: ILoanRouterV2.DepositType.DepositTimelock, data: ""});
-
-        /* Originate the loan on-chain */
-        vm.prank(users.admin);
-        IAccessControl(address(loanRouter)).grantRole(keccak256("ORIGINATOR_ROLE"), users.admin);
-        vm.prank(users.admin);
-        loanRouter.originate(terms, depositInfos, new bytes[](0));
-    }
-
-    /**
-     * @notice Originate a two-tranche USDai loan with StakedUSDai as the second tranche lender
-     * @param otherLender First tranche lender
-     * @param otherPrincipal First tranche principal in USDai
-     * @param principal Second tranche principal in USDai
-     * @param rate Origination rate per second scaled by 1e18
-     * @return terms Loan terms
-     * @return loanTermsHash Loan terms hash
-     */
-    function _originateTwoTrancheLoan(
-        address otherLender,
-        uint256 otherPrincipal,
-        uint256 principal,
-        uint256 rate
-    ) internal returns (ILoanRouterV2.LoanTermsV2 memory terms, bytes32 loanTermsHash) {
-        /* Build standard terms with the total principal */
-        terms = createLoanTerms(otherPrincipal + principal, collateralTokenIds, address(usdai));
-
-        /* Split the principal into two tranches with StakedUSDai second */
-        ILoanRouterV2.TrancheSpec[] memory trancheSpecs = new ILoanRouterV2.TrancheSpec[](2);
-        trancheSpecs[0] = ILoanRouterV2.TrancheSpec({lender: otherLender, amount: otherPrincipal, rate: rate});
-        trancheSpecs[1] = ILoanRouterV2.TrancheSpec({lender: address(stakedUsdai), amount: principal, rate: rate});
-        terms.trancheSpecs = trancheSpecs;
-
-        /* Point the fee and rate specs at real models */
-        terms.feeSpecs[0].model = feeModel;
-        terms.interestRateSpec.model = rateModel;
-        terms.interestRateSpec.options = abi.encode(false, uint64(GRACE_PERIOD_DURATION), uint256(GRACE_PERIOD_RATE));
-
-        /* Hash the loan terms */
-        loanTermsHash = _loanHash(terms);
-
-        /* Borrower escrows the collateral into the collateral timelock */
-        vm.prank(users.borrower);
-        ICollateralTimelock(address(collateralTimelock)).deposit(
-            address(loanRouter), loanTermsHash, address(testNFT), terms.collateralTokenIds, terms.expiration
-        );
-
-        /* Let the other lender deposit into the deposit timelock */
-        vm.prank(users.admin);
-        IAccessControl(address(depositTimelock)).grantRole(keccak256("DEPOSITOR_ROLE"), otherLender);
-
-        /* Fund the other lender with its principal and deposit it into the deposit timelock */
-        deal(address(usdai), otherLender, otherPrincipal);
-        vm.startPrank(otherLender);
-        IERC20(address(usdai)).approve(address(depositTimelock), otherPrincipal);
-        IDepositTimelock(address(depositTimelock)).deposit(
-            address(loanRouter), loanTermsHash, address(usdai), otherPrincipal, terms.expiration
-        );
-        vm.stopPrank();
-
-        /* Fund StakedUSDai with its principal and deposit it into the deposit timelock */
-        deal(address(usdai), address(stakedUsdai), IERC20(address(usdai)).balanceOf(address(stakedUsdai)) + principal);
-        vm.startPrank(address(stakedUsdai));
-        IERC20(address(usdai)).approve(address(depositTimelock), principal);
-        IDepositTimelock(address(depositTimelock)).deposit(
-            address(loanRouter), loanTermsHash, address(usdai), principal, terms.expiration
-        );
-        vm.stopPrank();
-
-        /* Build the deposit info for both tranches */
-        ILoanRouterV2.LenderDepositInfo[] memory depositInfos = new ILoanRouterV2.LenderDepositInfo[](2);
-        depositInfos[0] =
-            ILoanRouterV2.LenderDepositInfo({depositType: ILoanRouterV2.DepositType.DepositTimelock, data: ""});
-        depositInfos[1] =
-            ILoanRouterV2.LenderDepositInfo({depositType: ILoanRouterV2.DepositType.DepositTimelock, data: ""});
-
-        /* Originate the loan on-chain */
-        vm.prank(users.admin);
-        IAccessControl(address(loanRouter)).grantRole(keccak256("ORIGINATOR_ROLE"), users.admin);
-        vm.prank(users.admin);
-        loanRouter.originate(terms, depositInfos, new bytes[](0));
-    }
-
-    /**
      * @notice Give StakedUSDai idle USDai and register it in the deposit balance
      * @param amount USDai amount
      */
@@ -653,66 +519,5 @@ contract RefinanceTest is BaseLoanRouterTest {
         bytes32 depositsSlot = 0x2c5de62bb029e52f8f5651820547ac44294b098c752111b71e5fee4f80a66900;
         uint256 current = uint256(vm.load(address(stakedUsdai), depositsSlot));
         vm.store(address(stakedUsdai), depositsSlot, bytes32(current + amount));
-    }
-
-    /**
-     * @notice Hash loan terms the way the router does
-     * @param terms Loan terms
-     * @return Loan terms hash
-     */
-    function _loanHash(
-        ILoanRouterV2.LoanTermsV2 memory terms
-    ) internal view returns (bytes32) {
-        return keccak256(abi.encode(block.chainid, terms));
-    }
-
-    /**
-     * @notice Deploy the real AbsoluteFeeModel from the loan-router artifacts
-     * @return Fee model address
-     */
-    function _deployAbsoluteFeeModel() internal returns (address) {
-        string memory json = vm.readFile("externalOut/AbsoluteFeeModel.sol/AbsoluteFeeModel.json");
-        return _deployFromHex(vm.parseJsonString(json, ".bytecode.object"), "");
-    }
-
-    /**
-     * @notice Deploy the real SimpleInterestRateModel, linking ScheduleLogic
-     * @return Interest rate model address
-     */
-    function _deploySimpleInterestRateModel() internal returns (address) {
-        /* Deploy ScheduleLogic which the model links against */
-        address scheduleLogicLib = _deployFromHex(
-            vm.parseJsonString(vm.readFile("externalOut/ScheduleLogic.sol/ScheduleLogic.json"), ".bytecode.object"), ""
-        );
-
-        /* Read, link, and deploy the model */
-        string memory json = vm.readFile("externalOut/SimpleInterestRateModel.sol/SimpleInterestRateModel.json");
-        bytes memory modelHex = bytes(vm.parseJsonString(json, ".bytecode.object"));
-        _linkLibrary(modelHex, json, "src/ScheduleLogic.sol", "ScheduleLogic", scheduleLogicLib);
-        return _deployFromHex(string(modelHex), "");
-    }
-
-    function _loanSlot(
-        bytes32 loanHash
-    ) internal pure returns (uint256) {
-        return uint256(keccak256(abi.encode(loanHash, uint256(LOANS_STORAGE_LOCATION) + 5)));
-    }
-
-    function _loanAccrualRate(
-        bytes32 loanHash
-    ) internal view returns (uint256) {
-        return uint256(vm.load(address(stakedUsdai), bytes32(_loanSlot(loanHash))));
-    }
-
-    function _loanPendingBalance(
-        bytes32 loanHash
-    ) internal view returns (uint256) {
-        return uint256(vm.load(address(stakedUsdai), bytes32(_loanSlot(loanHash) + 1)));
-    }
-
-    function _loanLastRepayment(
-        bytes32 loanHash
-    ) internal view returns (uint64) {
-        return uint64(uint256(vm.load(address(stakedUsdai), bytes32(_loanSlot(loanHash) + 2))));
     }
 }

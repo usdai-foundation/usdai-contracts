@@ -465,9 +465,16 @@ abstract contract BaseTest is Test {
         _linkLibrary(llHex, loanLogicJson, "src/ScheduleLogic.sol", "ScheduleLogic", scheduleLogicLib);
         address loanLogicLib = _deployFromHex(string(llHex), "");
 
+        /* Deploy RefinanceLogic (links: ScheduleLogic) */
+        string memory refinanceLogicJson = vm.readFile("externalOut/RefinanceLogic.sol/RefinanceLogic.json");
+        bytes memory rfHex = bytes(vm.parseJsonString(refinanceLogicJson, ".bytecode.object"));
+        _linkLibrary(rfHex, refinanceLogicJson, "src/ScheduleLogic.sol", "ScheduleLogic", scheduleLogicLib);
+        address refinanceLogicLib = _deployFromHex(string(rfHex), "");
+
         /* Link and deploy LoanRouterV2 implementation */
         bytes memory lrHex = bytes(vm.parseJsonString(routerJson, ".bytecode.object"));
         _linkLibrary(lrHex, routerJson, "src/LoanLogicV2.sol", "LoanLogicV2", loanLogicLib);
+        _linkLibrary(lrHex, routerJson, "src/RefinanceLogic.sol", "RefinanceLogic", refinanceLogicLib);
         _linkLibrary(lrHex, routerJson, "src/ScheduleLogic.sol", "ScheduleLogic", scheduleLogicLib);
 
         /* Constructor args: (feeRecipient_, collateralTimelock_, depositTimelock_, escrowTimelock_) */

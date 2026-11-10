@@ -422,6 +422,106 @@ library LoanRouterPositionManagerLogic {
     }
 
     /**
+     * @notice Handle loan resold hook
+     * @dev Book the sold share as cash and keep accruing the new loan from the
+     * last repayment. A full sale closes the entry. NAV moves only by the
+     * timing difference of an early or late last repayment, the same as at a
+     * normal repayment.
+     * @param depositsStorage Deposits storage
+     * @param loansStorage Loans storage
+     * @param oldLoanTerms Old loan terms
+     * @param newLoanTerms New loan terms
+     * @param oldLoanTermsHash Old loan terms hash
+     * @param newLoanTermsHash New loan terms hash
+     * @param trancheIndex Tranche index, the same in old and new loan terms
+     * @param principal Par paid for the sold share
+     * @param interest Accrued interest paid for the sold share
+     * @param loanRouter Loan router
+     * @param adminFeeRate Admin fee rate
+     * @param adminFeeRecipient Admin fee recipient
+     */
+    function loanResold(
+        StakedUSDaiStorage.Deposits storage depositsStorage,
+        LoanRouterPositionManager.Loans storage loansStorage,
+        ILoanRouterV2.LoanTermsV2 calldata oldLoanTerms,
+        ILoanRouterV2.LoanTermsV2 calldata newLoanTerms,
+        bytes32 oldLoanTermsHash,
+        bytes32 newLoanTermsHash,
+        uint8 trancheIndex,
+        uint256 principal,
+        uint256 interest,
+        address loanRouter,
+        uint256 adminFeeRate,
+        address adminFeeRecipient
+    ) external {
+        /* Validate hook context for the old loan terms */
+        _validateHookContext(oldLoanTerms, trancheIndex, loanRouter);
+
+        /* A full sale gives the whole tranche to the buyer */
+        bool fullSale = newLoanTerms.trancheSpecs[trancheIndex].lender != address(this);
+
+        /* Get old loan */
+        LoanRouterPositionManager.Loan memory oldLoan = loansStorage.loan[oldLoanTermsHash];
+
+        /* Revert if old loan is not tracked by this position manager */
+        if (oldLoan.lastRepaymentTimestamp == 0) revert LoanNotFound();
+
+        /* Revert if new loan is already tracked by this position manager */
+        if (loansStorage.loan[newLoanTermsHash].lastRepaymentTimestamp != 0) revert DuplicateOrigination();
+
+        /* Get currency accrual state */
+        LoanRouterPositionManager.Accrual storage currencyAccrual =
+            loansStorage.interestAccruals[oldLoanTerms.currencyToken];
+
+        /* Update accrued interest and remove old loan's past interest */
+        _accrue(currencyAccrual, oldLoan.accrualRate, uint64(block.timestamp), oldLoan.lastRepaymentTimestamp);
+
+        /* Remove old accrual rate from currency pool */
+        currencyAccrual.rate -= oldLoan.accrualRate;
+
+        /* Delete old loan entry */
+        delete loansStorage.loan[oldLoanTermsHash];
+
+        /* Compute admin fee amount on the interest */
+        uint256 adminFee = interest * adminFeeRate / BASIS_POINTS_SCALE;
+
+        /* Credit the sale proceeds less the admin fee to the deposit balance */
+        depositsStorage.balance += principal + interest - adminFee;
+
+        /* Compute the sold share of the pending balance, adjusted for rounding, or all of it on a full sale */
+        uint256 soldPendingBalance = fullSale ? oldLoan.pendingBalance : Math.min(oldLoan.pendingBalance, principal);
+
+        /* Remove the sold share from the total pending loan balance */
+        loansStorage.pendingBalances[oldLoanTerms.currencyToken] -= soldPendingBalance;
+
+        /* Only a partial sale keeps a share */
+        if (!fullSale) {
+            /* Compute new pending balance */
+            uint256 newPendingBalance = oldLoan.pendingBalance - soldPendingBalance;
+
+            /* Compute new accrual rate at the new tranche rate */
+            uint256 newAccrualRate = newLoanTerms.trancheSpecs[trancheIndex].rate * newPendingBalance;
+
+            /* Add new accrual rate to currency pool */
+            currencyAccrual.rate += newAccrualRate;
+
+            /* Add back the new loan interest since the last repayment */
+            currencyAccrual.accrued += newAccrualRate * (block.timestamp - oldLoan.lastRepaymentTimestamp);
+
+            /* Create loan entry for the new loan, keeping its accrual clock */
+            loansStorage.loan[newLoanTermsHash] = LoanRouterPositionManager.Loan({
+                accrualRate: newAccrualRate,
+                pendingBalance: newPendingBalance,
+                lastRepaymentTimestamp: oldLoan.lastRepaymentTimestamp,
+                liquidationTimestamp: 0
+            });
+        }
+
+        /* Transfer admin fee to recipient */
+        if (adminFee != 0) IUSDai(oldLoanTerms.currencyToken).transfer(adminFeeRecipient, adminFee);
+    }
+
+    /**
      * @notice Handle loan fee paid hook
      * @param depositsStorage Deposits storage
      * @param loanTerms Loan terms

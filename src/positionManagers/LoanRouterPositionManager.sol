@@ -440,6 +440,34 @@ abstract contract LoanRouterPositionManager is
         );
     }
 
+    /**
+     * @inheritdoc ILoanRouterV2Hooks
+     */
+    function onLoanResold(
+        ILoanRouterV2.LoanTermsV2 calldata oldLoanTerms,
+        ILoanRouterV2.LoanTermsV2 calldata newLoanTerms,
+        bytes32 oldLoanTermsHash,
+        bytes32 newLoanTermsHash,
+        uint8 trancheIndex,
+        uint256 principal,
+        uint256 interest
+    ) external nonReentrant {
+        LoanRouterPositionManagerLogic.loanResold(
+            _getDepositsStorage(),
+            _getLoansStorage(),
+            oldLoanTerms,
+            newLoanTerms,
+            oldLoanTermsHash,
+            newLoanTermsHash,
+            trancheIndex,
+            principal,
+            interest,
+            _loanRouterV2,
+            _loanRouterAdminFeeRate,
+            _adminFeeRecipient
+        );
+    }
+
     /*------------------------------------------------------------------------*/
     /* Permissioned API */
     /*------------------------------------------------------------------------*/
