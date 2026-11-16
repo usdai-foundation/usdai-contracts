@@ -693,6 +693,58 @@ library LoanRouterPositionManagerLogic {
         emit ILoanRouterPositionManager.LoanEscrowTimelockInterestRepaid(loanTermsHash, interest);
     }
 
+    /**
+     * @notice Handle escrow principal repaid hook
+     * @param depositsStorage Deposits storage
+     * @param depositTimelockStorage Deposit timelock storage
+     * @param usdai USDai
+     * @param escrowTimelock Escrow timelock
+     * @param adminFeeRate Admin fee rate
+     * @param adminFeeRecipient Admin fee recipient
+     * @param oldLoanTermsHash Old loan terms hash
+     * @param newLoanTermsHash New loan terms hash of the remaining deposit
+     * @param amount Repaid principal amount
+     * @param interest Interest amount
+     */
+    function escrowPrincipalRepaid(
+        StakedUSDaiStorage.Deposits storage depositsStorage,
+        LoanRouterPositionManager.DepositTimelock storage depositTimelockStorage,
+        address usdai,
+        address escrowTimelock,
+        uint256 adminFeeRate,
+        address adminFeeRecipient,
+        bytes32 oldLoanTermsHash,
+        bytes32 newLoanTermsHash,
+        uint256 amount,
+        uint256 interest
+    ) external {
+        /* Validate caller is escrow timelock */
+        if (msg.sender != escrowTimelock) revert InvalidCaller();
+
+        /* Validate new loan terms hash has no deposit */
+        if (depositTimelockStorage.amounts[newLoanTermsHash] != 0) revert DuplicateDeposit();
+
+        /* Move remaining amount to new loan terms hash */
+        depositTimelockStorage.amounts[newLoanTermsHash] = depositTimelockStorage.amounts[oldLoanTermsHash] - amount;
+
+        /* Delete deposit timelock amount for old loan terms hash */
+        delete depositTimelockStorage.amounts[oldLoanTermsHash];
+
+        /* Update deposit timelock balance */
+        depositTimelockStorage.balance -= amount;
+
+        /* Update deposit balance */
+        depositsStorage.balance += amount;
+
+        /* Handle interest accrued */
+        _escrowInterestAccrued(depositsStorage, usdai, adminFeeRate, adminFeeRecipient, interest);
+
+        /* Emit LoanEscrowTimelockPrincipalRepaid */
+        emit ILoanRouterPositionManager.LoanEscrowTimelockPrincipalRepaid(
+            oldLoanTermsHash, newLoanTermsHash, amount, interest
+        );
+    }
+
     /*------------------------------------------------------------------------*/
     /* Timelock Logic */
     /*------------------------------------------------------------------------*/

@@ -293,6 +293,32 @@ abstract contract LoanRouterPositionManager is
         );
     }
 
+    /**
+     * @inheritdoc IEscrowTimelockHooks
+     */
+    function onEscrowPrincipalRepaid(
+        address,
+        bytes32 oldLoanTermsHash,
+        bytes32 newLoanTermsHash,
+        address,
+        uint256 amount,
+        uint256 interest
+    ) external nonReentrant {
+        /* Handle escrow principal repaid */
+        LoanRouterPositionManagerLogic.escrowPrincipalRepaid(
+            _getDepositsStorage(),
+            _getDepositTimelockStorage(),
+            address(_usdai),
+            _escrowTimelock,
+            _loanRouterAdminFeeRate,
+            _adminFeeRecipient,
+            oldLoanTermsHash,
+            newLoanTermsHash,
+            amount,
+            interest
+        );
+    }
+
     /*------------------------------------------------------------------------*/
     /* Deposit Timelock Hooks */
     /*------------------------------------------------------------------------*/

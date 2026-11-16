@@ -42,6 +42,17 @@ interface ILoanRouterPositionManager {
     event LoanEscrowTimelockInterestRepaid(bytes32 indexed loanTermsHash, uint256 interestAmount);
 
     /**
+     * @notice Loan escrow timelock principal repaid
+     * @param oldLoanTermsHash Old loan terms hash
+     * @param newLoanTermsHash New loan terms hash of the remaining deposit
+     * @param usdaiAmount Repaid principal amount (in USDai)
+     * @param interestAmount Interest amount (in USDai)
+     */
+    event LoanEscrowTimelockPrincipalRepaid(
+        bytes32 indexed oldLoanTermsHash, bytes32 indexed newLoanTermsHash, uint256 usdaiAmount, uint256 interestAmount
+    );
+
+    /**
      * @notice Loan escrow timelock cancelled
      * @param loanTermsHash Loan terms hash
      * @param usdaiAmount Deposited USDai amount
