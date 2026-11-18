@@ -208,9 +208,7 @@ abstract contract ResellBaseTest is BaseLoanRouterTest {
         vm.warp(timestamp);
 
         /* Quote and fund the repayment */
-        (uint256 principalPayment, uint256 interestPayment, uint256 feePayment) =
-            ILoanRouterV2(address(loanRouter)).quote(terms);
-        uint256 amount = principalPayment + interestPayment + feePayment;
+        uint256 amount = _quoteTotal(terms);
         deal(address(usdai), users.borrower, amount);
         vm.prank(users.borrower);
         IERC20(address(usdai)).approve(address(loanRouter), amount);
@@ -345,6 +343,28 @@ abstract contract ResellBaseTest is BaseLoanRouterTest {
     function _withPremium(
         ILoanRouterV2.LoanTermsV2 memory terms
     ) internal view {
+        /* Build the fixed premium to the fee recipient */
+        ILoanRouterV2.FeeSpec[] memory resaleFeeSpecs = new ILoanRouterV2.FeeSpec[](1);
+        resaleFeeSpecs[0] = ILoanRouterV2.FeeSpec({
+            kind: ILoanRouterV2.FeeKind.Resale,
+            recipient: users.feeRecipient,
+            model: feeModel,
+            options: abi.encode(PREMIUM)
+        });
+
+        /* Replace the resale fee specs with the premium */
+        _replaceResaleFees(terms, resaleFeeSpecs);
+    }
+
+    /**
+     * @notice Replace any earlier resale fee specs with new resale fee specs
+     * @param terms Loan terms to change
+     * @param resaleFeeSpecs New resale fee specs, which can be empty
+     */
+    function _replaceResaleFees(
+        ILoanRouterV2.LoanTermsV2 memory terms,
+        ILoanRouterV2.FeeSpec[] memory resaleFeeSpecs
+    ) internal pure {
         /* Count the old fee specs that are not from an earlier resale */
         uint256 carriedCount;
         for (uint256 i; i < terms.feeSpecs.length; i++) {
@@ -352,19 +372,18 @@ abstract contract ResellBaseTest is BaseLoanRouterTest {
         }
 
         /* Carry the old non-resale fee specs in order */
-        ILoanRouterV2.FeeSpec[] memory feeSpecs = new ILoanRouterV2.FeeSpec[](carriedCount + 1);
+        ILoanRouterV2.FeeSpec[] memory feeSpecs = new ILoanRouterV2.FeeSpec[](carriedCount + resaleFeeSpecs.length);
         uint256 feeIndex;
         for (uint256 i; i < terms.feeSpecs.length; i++) {
             if (terms.feeSpecs[i].kind != ILoanRouterV2.FeeKind.Resale) feeSpecs[feeIndex++] = terms.feeSpecs[i];
         }
 
-        /* Append the premium */
-        feeSpecs[carriedCount] = ILoanRouterV2.FeeSpec({
-            kind: ILoanRouterV2.FeeKind.Resale,
-            recipient: users.feeRecipient,
-            model: feeModel,
-            options: abi.encode(PREMIUM)
-        });
+        /* Append the new resale fee specs */
+        for (uint256 i; i < resaleFeeSpecs.length; i++) {
+            feeSpecs[feeIndex++] = resaleFeeSpecs[i];
+        }
+
+        /* Set the new fee specs */
         terms.feeSpecs = feeSpecs;
     }
 
@@ -381,17 +400,8 @@ abstract contract ResellBaseTest is BaseLoanRouterTest {
         ILoanRouterV2.LoanTermsV2 memory newTerms,
         uint8 trancheIndex
     ) internal returns (uint256 principal, uint256 interest) {
-        /* Read the old balance */
-        (,,, uint256 balance) = ILoanRouterV2(address(loanRouter)).loanState(_loanHash(oldTerms));
-
-        /* Buyer deposits more than any price under the new hash, which can be above the balance on a full sale */
-        vm.prank(buyer);
-        IDepositTimelock(address(depositTimelock)).deposit(
-            address(loanRouter), _loanHash(newTerms), address(usdai), balance * 11 / 10, newTerms.expiration
-        );
-
-        /* Resell and read the seller amounts from the price */
-        uint256 price = ILoanRouterV2(address(loanRouter)).resell(oldTerms, newTerms, balance, trancheIndex);
+        /* Fund the buyer deposit and resell */
+        (uint256 price, uint256 balance) = _depositAndResell(oldTerms, newTerms, trancheIndex);
 
         /* Read the buyer amount from the sold slot on a full sale, or from the last tranche */
         uint256 buyerAmount = newTerms.trancheSpecs.length == oldTerms.trancheSpecs.length
@@ -404,19 +414,44 @@ abstract contract ResellBaseTest is BaseLoanRouterTest {
     }
 
     /**
+     * @notice Fund the buyer deposit and resell as the originator
+     * @param oldTerms Old loan terms
+     * @param newTerms Resale loan terms
+     * @param trancheIndex Index of the tranche sold from
+     * @return price Amount withdrawn from the buyer
+     * @return balance Old loan balance
+     */
+    function _depositAndResell(
+        ILoanRouterV2.LoanTermsV2 memory oldTerms,
+        ILoanRouterV2.LoanTermsV2 memory newTerms,
+        uint8 trancheIndex
+    ) internal returns (uint256 price, uint256 balance) {
+        /* Read the old balance */
+        (,,, balance) = ILoanRouterV2(address(loanRouter)).loanState(_loanHash(oldTerms));
+
+        /* Buyer deposits more than any price under the new hash, which can be above the balance on a full sale */
+        vm.prank(buyer);
+        IDepositTimelock(address(depositTimelock)).deposit(
+            address(loanRouter), _loanHash(newTerms), address(usdai), balance * 11 / 10, newTerms.expiration
+        );
+
+        /* Resell */
+        price = ILoanRouterV2(address(loanRouter)).resell(oldTerms, newTerms, balance, trancheIndex);
+    }
+
+    /**
      * @notice Repay the current window at its deadline and check that NAV does not move
      * @param terms Loan terms
+     * @return amount Repayment amount
      */
     function _repayAtDeadline(
         ILoanRouterV2.LoanTermsV2 memory terms
-    ) internal {
+    ) internal returns (uint256 amount) {
         /* Move to the window deadline */
-        vm.warp(ILoanRouterV2(address(loanRouter)).deadlines(terms)[0]);
+        vm.warp(_nextDeadline(terms));
 
         /* Quote and fund the repayment */
-        (uint256 principalPayment, uint256 interestPayment, uint256 feePayment) =
-            ILoanRouterV2(address(loanRouter)).quote(terms);
-        uint256 amount = principalPayment + interestPayment + feePayment;
+        amount = _quoteTotal(terms);
         deal(address(usdai), users.borrower, amount);
         vm.prank(users.borrower);
         IERC20(address(usdai)).approve(address(loanRouter), amount);
@@ -426,6 +461,35 @@ abstract contract ResellBaseTest is BaseLoanRouterTest {
         vm.prank(users.borrower);
         ILoanRouterV2(address(loanRouter)).repay(terms, amount);
         assertApproxEqAbs(IStakedUSDai(address(stakedUsdai)).nav(), navBefore, NAV_TOLERANCE, "NAV moved at repayment");
+    }
+
+    /**
+     * @notice Read the deadline of the current window
+     * @param terms Loan terms
+     * @return Current window deadline
+     */
+    function _nextDeadline(
+        ILoanRouterV2.LoanTermsV2 memory terms
+    ) internal view returns (uint64) {
+        /* Read the number of paid windows */
+        (, uint16 repaymentCount,,) = ILoanRouterV2(address(loanRouter)).loanState(_loanHash(terms));
+
+        return ILoanRouterV2(address(loanRouter)).deadlines(terms)[repaymentCount];
+    }
+
+    /**
+     * @notice Quote the total repayment of the current window
+     * @param terms Loan terms
+     * @return Principal, interest and fee payment
+     */
+    function _quoteTotal(
+        ILoanRouterV2.LoanTermsV2 memory terms
+    ) internal view returns (uint256) {
+        /* Quote the repayment */
+        (uint256 principalPayment, uint256 interestPayment, uint256 feePayment) =
+            ILoanRouterV2(address(loanRouter)).quote(terms);
+
+        return principalPayment + interestPayment + feePayment;
     }
 
     /**
