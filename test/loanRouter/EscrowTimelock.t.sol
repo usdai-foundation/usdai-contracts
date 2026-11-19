@@ -217,7 +217,7 @@ contract EscrowTimelockTest is BaseLoanRouterTest {
         uint256 adminFeeBalanceBefore = IERC20(address(usdai)).balanceOf(users.adminFeeRecipient);
 
         vm.prank(address(loanRouter));
-        escrowTimelock.withdraw(LOAN_HASH, address(usdai), DEPOSIT_AMOUNT);
+        escrowTimelock.withdraw(address(stakedUsdai), LOAN_HASH, address(usdai), DEPOSIT_AMOUNT);
 
         (uint256 depositBalanceAfter,) = stakedUsdai.balances();
         assertApproxEqAbs(depositBalanceAfter - depositBalanceBefore, expectedRepayment, 1);
@@ -235,7 +235,7 @@ contract EscrowTimelockTest is BaseLoanRouterTest {
         uint256 adminFeeBalanceBefore = IERC20(address(usdai)).balanceOf(users.admin);
 
         vm.prank(address(loanRouter));
-        escrowTimelock.withdraw(LOAN_HASH, address(usdai), DEPOSIT_AMOUNT);
+        escrowTimelock.withdraw(address(stakedUsdai), LOAN_HASH, address(usdai), DEPOSIT_AMOUNT);
 
         (uint256 depositBalanceAfter,) = stakedUsdai.balances();
         assertEq(depositBalanceAfter, depositBalanceBefore, "no interest with zero elapsed time");
@@ -252,7 +252,7 @@ contract EscrowTimelockTest is BaseLoanRouterTest {
         uint256 expectedInterest = _expectedInterest(30 days);
 
         vm.prank(address(loanRouter));
-        escrowTimelock.withdraw(LOAN_HASH, address(usdai), DEPOSIT_AMOUNT);
+        escrowTimelock.withdraw(address(stakedUsdai), LOAN_HASH, address(usdai), DEPOSIT_AMOUNT);
 
         assertEq(IERC20(address(usdai)).balanceOf(users.admin), adminBalanceBefore - expectedInterest);
     }
