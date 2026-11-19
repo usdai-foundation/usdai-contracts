@@ -24,6 +24,7 @@ contract BaseScript is Script {
         _chainIdToNetwork[8453] = "base";
         _chainIdToNetwork[5042] = "arc";
         _chainIdToNetwork[57073] = "ink";
+        _chainIdToNetwork[196] = "xlayer";
     }
 
     modifier broadcast() {
