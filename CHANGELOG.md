@@ -1,3 +1,7 @@
+* StakedUSDai v1.17 - 12/14/2026
+    * Add support for escrow principal repayment to `LoanRouterPositionManager`.
+    * Add support for loan resale to `LoanRouterPositionManager`.
+
 * StakedUSDai v1.16 - 11/04/2026
     * Add support for escrow interest repayment to `LoanRouterPositionManager`.
 
