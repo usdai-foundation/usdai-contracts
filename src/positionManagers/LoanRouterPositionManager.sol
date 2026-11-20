@@ -258,9 +258,9 @@ abstract contract LoanRouterPositionManager is
         bytes32 loanTermsHash,
         address,
         uint256,
-        uint256 interestAmount
+        uint256 interest
     ) external nonReentrant {
-        /* Handle interest accrued */
+        /* Handle escrow withdrawn */
         LoanRouterPositionManagerLogic.escrowWithdrawn(
             _getDepositsStorage(),
             address(_usdai),
@@ -268,7 +268,7 @@ abstract contract LoanRouterPositionManager is
             _loanRouterAdminFeeRate,
             _adminFeeRecipient,
             loanTermsHash,
-            interestAmount
+            interest
         );
     }
 
@@ -279,7 +279,7 @@ abstract contract LoanRouterPositionManager is
         address,
         bytes32 loanTermsHash,
         address,
-        uint256 interestAmount
+        uint256 interest
     ) external nonReentrant {
         /* Handle escrow interest repaid */
         LoanRouterPositionManagerLogic.escrowInterestRepaid(
@@ -289,7 +289,7 @@ abstract contract LoanRouterPositionManager is
             _loanRouterAdminFeeRate,
             _adminFeeRecipient,
             loanTermsHash,
-            interestAmount
+            interest
         );
     }
 
