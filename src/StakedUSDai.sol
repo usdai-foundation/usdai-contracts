@@ -387,6 +387,22 @@ contract StakedUSDai is
     /*------------------------------------------------------------------------*/
 
     /**
+     * @inheritdoc IERC20Metadata
+     * @dev Contract size optimization
+     */
+    function name() public pure override(ERC20Upgradeable, IERC20Metadata) returns (string memory) {
+        return "Staked USDai";
+    }
+
+    /**
+     * @inheritdoc EIP712Upgradeable
+     * @dev Contract size optimization
+     */
+    function _EIP712Name() internal pure override returns (string memory) {
+        return name();
+    }
+
+    /**
      * @inheritdoc ERC20Upgradeable
      */
     function _update(address from, address to, uint256 value) internal override {
