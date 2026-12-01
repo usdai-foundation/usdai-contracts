@@ -275,12 +275,7 @@ abstract contract LoanRouterPositionManager is
     /**
      * @inheritdoc IEscrowTimelockHooks
      */
-    function onEscrowInterestRepaid(
-        address,
-        bytes32 loanTermsHash,
-        address,
-        uint256 interest
-    ) external nonReentrant {
+    function onEscrowInterestRepaid(address, bytes32 loanTermsHash, address, uint256 interest) external nonReentrant {
         /* Handle escrow interest repaid */
         LoanRouterPositionManagerLogic.escrowInterestRepaid(
             _getDepositsStorage(),
@@ -348,7 +343,8 @@ abstract contract LoanRouterPositionManager is
     function onLoanOriginated(
         ILoanRouterV2.LoanTermsV2 calldata loanTerms,
         bytes32 loanTermsHash,
-        uint8 trancheIndex
+        uint8 trancheIndex,
+        uint256 rate
     ) external nonReentrant {
         LoanRouterPositionManagerLogic.loanOriginated(
             _getDepositTimelockStorage(),
@@ -356,6 +352,7 @@ abstract contract LoanRouterPositionManager is
             loanTerms,
             loanTermsHash,
             trancheIndex,
+            rate,
             address(_usdai),
             _loanRouterV2
         );
@@ -371,7 +368,8 @@ abstract contract LoanRouterPositionManager is
         uint256 loanBalance,
         uint256 principal,
         uint256 interest,
-        uint256 prepayment
+        uint256 prepayment,
+        uint256 rate
     ) external nonReentrant {
         LoanRouterPositionManagerLogic.loanRepayment(
             _getDepositsStorage(),
@@ -382,6 +380,7 @@ abstract contract LoanRouterPositionManager is
             loanBalance,
             principal + prepayment,
             interest,
+            rate,
             _loanRouterV2,
             _loanRouterAdminFeeRate,
             _adminFeeRecipient
@@ -449,7 +448,8 @@ abstract contract LoanRouterPositionManager is
         bytes32 newLoanTermsHash,
         uint8 trancheIndex,
         uint256 cashOut,
-        uint256 cashIn
+        uint256 cashIn,
+        uint256 rate
     ) external nonReentrant {
         LoanRouterPositionManagerLogic.loanRefinanced(
             _getDepositsStorage(),
@@ -462,6 +462,7 @@ abstract contract LoanRouterPositionManager is
             trancheIndex,
             cashOut,
             cashIn,
+            rate,
             _loanRouterV2
         );
     }
@@ -476,7 +477,8 @@ abstract contract LoanRouterPositionManager is
         bytes32 newLoanTermsHash,
         uint8 trancheIndex,
         uint256 principal,
-        uint256 interest
+        uint256 interest,
+        uint256 rate
     ) external nonReentrant {
         LoanRouterPositionManagerLogic.loanResold(
             _getDepositsStorage(),
@@ -488,6 +490,7 @@ abstract contract LoanRouterPositionManager is
             trancheIndex,
             principal,
             interest,
+            rate,
             _loanRouterV2,
             _loanRouterAdminFeeRate,
             _adminFeeRecipient

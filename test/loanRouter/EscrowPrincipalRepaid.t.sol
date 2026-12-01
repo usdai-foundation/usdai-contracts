@@ -217,7 +217,7 @@ contract EscrowPrincipalRepaidTest is BaseLoanRouterTest {
 
         terms.interestRateSpec.model = rateModel;
 
-        terms.interestRateSpec.options = abi.encode(false, uint64(GRACE_PERIOD_DURATION), uint256(GRACE_PERIOD_RATE));
+        terms.interestRateSpec.options = _rateModelOptions(0);
 
         /* Hash the new loan terms */
         bytes32 newHash = _loanHash(terms);

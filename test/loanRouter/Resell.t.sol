@@ -376,7 +376,9 @@ contract ResellTest is ResellBaseTest {
 
         /* Call the hook directly */
         vm.expectRevert(LoanRouterPositionManagerLogic.InvalidCaller.selector);
-        ILoanRouterV2Hooks(address(stakedUsdai)).onLoanResold(oldTerms, newTerms, oldHash, _loanHash(newTerms), 0, 1, 1);
+        ILoanRouterV2Hooks(address(stakedUsdai)).onLoanResold(
+            oldTerms, newTerms, oldHash, _loanHash(newTerms), 0, 1, 1, 0
+        );
     }
 
     /**
@@ -391,7 +393,7 @@ contract ResellTest is ResellBaseTest {
         vm.expectRevert(LoanRouterPositionManagerLogic.LoanNotFound.selector);
         vm.prank(address(loanRouter));
         ILoanRouterV2Hooks(address(stakedUsdai)).onLoanResold(
-            oldTerms, newTerms, _loanHash(oldTerms), _loanHash(newTerms), 0, 0, 0
+            oldTerms, newTerms, _loanHash(oldTerms), _loanHash(newTerms), 0, 0, 0, 0
         );
     }
 
@@ -406,6 +408,6 @@ contract ResellTest is ResellBaseTest {
         /* Call the hook as the router */
         vm.expectRevert(LoanRouterPositionManagerLogic.DuplicateOrigination.selector);
         vm.prank(address(loanRouter));
-        ILoanRouterV2Hooks(address(stakedUsdai)).onLoanResold(oldTerms, newTerms, oldHash, oldHash, 0, 0, 0);
+        ILoanRouterV2Hooks(address(stakedUsdai)).onLoanResold(oldTerms, newTerms, oldHash, oldHash, 0, 0, 0, 0);
     }
 }

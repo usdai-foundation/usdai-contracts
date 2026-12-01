@@ -196,6 +196,7 @@ library LoanRouterPositionManagerLogic {
      * @param loanTerms Loan terms
      * @param loanTermsHash Loan terms hash
      * @param trancheIndex Tranche index
+     * @param rate Per-second interest rate of the tranche (1e18-scaled)
      * @param usdai USDai
      * @param loanRouter Loan router
      */
@@ -205,6 +206,7 @@ library LoanRouterPositionManagerLogic {
         ILoanRouterV2.LoanTermsV2 calldata loanTerms,
         bytes32 loanTermsHash,
         uint8 trancheIndex,
+        uint256 rate,
         address usdai,
         address loanRouter
     ) external {
@@ -221,7 +223,7 @@ library LoanRouterPositionManagerLogic {
         delete depositTimelockStorage.amounts[loanTermsHash];
 
         /* Compute scaled accrual rate */
-        uint256 accrualRate = loanTerms.trancheSpecs[trancheIndex].rate * loanTerms.trancheSpecs[trancheIndex].amount;
+        uint256 accrualRate = rate * loanTerms.trancheSpecs[trancheIndex].amount;
 
         /* Validate loan not already tracked */
         if (loansStorage.loan[loanTermsHash].lastRepaymentTimestamp != 0) revert DuplicateOrigination();
@@ -240,7 +242,7 @@ library LoanRouterPositionManagerLogic {
         /* Update accrued interest and timestamp */
         _accrue(accrual, 0, 0, 0);
 
-        /* Update unscaled rate */
+        /* Update scaled accrual rate */
         accrual.rate += accrualRate;
     }
 
@@ -254,6 +256,7 @@ library LoanRouterPositionManagerLogic {
      * @param loanBalance Loan balance
      * @param principal Principal amount
      * @param interest Interest amount
+     * @param rate Per-second interest rate of the tranche (1e18-scaled)
      * @param loanRouter Loan router
      * @param adminFeeRate Admin fee rate
      * @param adminFeeRecipient Admin fee recipient
@@ -267,6 +270,7 @@ library LoanRouterPositionManagerLogic {
         uint256 loanBalance,
         uint256 principal,
         uint256 interest,
+        uint256 rate,
         address loanRouter,
         uint256 adminFeeRate,
         address adminFeeRecipient
@@ -294,7 +298,7 @@ library LoanRouterPositionManagerLogic {
         uint256 newLoanBalance = loan.pendingBalance - pendingBalanceReduction;
 
         /* Compute scaled new accrual rate */
-        uint256 newAccrualRate = loanTerms.trancheSpecs[trancheIndex].rate * newLoanBalance;
+        uint256 newAccrualRate = rate * newLoanBalance;
 
         /* Get interest accrual */
         LoanRouterPositionManager.Accrual storage accrual = loansStorage.interestAccruals[loanTerms.currencyToken];
@@ -302,7 +306,7 @@ library LoanRouterPositionManagerLogic {
         /* Update accrued interest and timestamp */
         _accrue(accrual, loan.accrualRate, uint64(block.timestamp), loan.lastRepaymentTimestamp);
 
-        /* Update unscaled rate */
+        /* Update scaled accrual rate */
         accrual.rate = accrual.rate + newAccrualRate - loan.accrualRate;
 
         /* Delete loan if fully repaid */
@@ -331,6 +335,8 @@ library LoanRouterPositionManagerLogic {
      * @param trancheIndex Tranche index
      * @param cashOut Cash out amount
      * @param cashIn Cash in amount
+     * @param rate Per-second interest rate of the tranche (1e18-scaled) in the new loan, or zero when the new loan
+     * terms have no tranche at this index
      * @param loanRouter Loan router
      */
     function loanRefinanced(
@@ -344,6 +350,7 @@ library LoanRouterPositionManagerLogic {
         uint8 trancheIndex,
         uint256 cashOut,
         uint256 cashIn,
+        uint256 rate,
         address loanRouter
     ) external {
         /* Validate hook context for the old loan terms */
@@ -407,7 +414,7 @@ library LoanRouterPositionManagerLogic {
         uint256 newPendingBalance = oldLoan.pendingBalance + cashOut - cashIn;
 
         /* Compute new accrual rate on the outstanding balance */
-        uint256 newAccrualRate = newLoanTerms.trancheSpecs[trancheIndex].rate * newPendingBalance;
+        uint256 newAccrualRate = rate * newPendingBalance;
 
         /* Add new accrual rate to currency pool */
         currencyAccrual.rate += newAccrualRate;
@@ -436,6 +443,7 @@ library LoanRouterPositionManagerLogic {
      * @param trancheIndex Tranche index, the same in old and new loan terms
      * @param principal Par paid for the sold share
      * @param interest Accrued interest paid for the sold share
+     * @param rate Per-second interest rate of the tranche (1e18-scaled) in the new loan
      * @param loanRouter Loan router
      * @param adminFeeRate Admin fee rate
      * @param adminFeeRecipient Admin fee recipient
@@ -450,6 +458,7 @@ library LoanRouterPositionManagerLogic {
         uint8 trancheIndex,
         uint256 principal,
         uint256 interest,
+        uint256 rate,
         address loanRouter,
         uint256 adminFeeRate,
         address adminFeeRecipient
@@ -500,7 +509,7 @@ library LoanRouterPositionManagerLogic {
             uint256 newPendingBalance = oldLoan.pendingBalance - soldPendingBalance;
 
             /* Compute new accrual rate at the new tranche rate */
-            uint256 newAccrualRate = newLoanTerms.trancheSpecs[trancheIndex].rate * newPendingBalance;
+            uint256 newAccrualRate = rate * newPendingBalance;
 
             /* Add new accrual rate to currency pool */
             currencyAccrual.rate += newAccrualRate;
@@ -575,7 +584,7 @@ library LoanRouterPositionManagerLogic {
         /* Update accrued interest and timestamp */
         _accrue(accrual, 0, 0, 0);
 
-        /* Update unscaled rate */
+        /* Update scaled accrual rate */
         accrual.rate -= loan.accrualRate;
 
         /* Update liquidation timestamp */

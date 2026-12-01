@@ -358,7 +358,8 @@ contract RefinanceTest is BaseLoanRouterTest {
                 snap.newHash,
                 uint8(1),
                 uint256(0),
-                cashIn
+                cashIn,
+                uint256(0)
             )
         );
 

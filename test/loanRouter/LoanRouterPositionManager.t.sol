@@ -52,7 +52,7 @@ contract LoanRouterPositionManagerTest is BaseLoanRouterTest {
 
         // Call the origination hook as the loan router
         vm.prank(address(loanRouter));
-        stakedUsdai.onLoanOriginated(loanTerms, loanTermsHash, 0);
+        stakedUsdai.onLoanOriginated(loanTerms, loanTermsHash, 0, rate);
     }
 
     /*------------------------------------------------------------------------*/
@@ -111,7 +111,7 @@ contract LoanRouterPositionManagerTest is BaseLoanRouterTest {
 
         // Repay the loan in full
         vm.prank(address(loanRouter));
-        stakedUsdai.onLoanRepayment(loanTerms, loanTermsHash, 0, 0, principal, 1_000 ether, 0);
+        stakedUsdai.onLoanRepayment(loanTerms, loanTermsHash, 0, 0, principal, 1_000 ether, 0, 0);
 
         // The pool rate returns to 0
         assertEq(stakedUsdai.accrualRate(), 0, "accrualRate not 0 after full repayment");
@@ -128,7 +128,7 @@ contract LoanRouterPositionManagerTest is BaseLoanRouterTest {
         // Repay a portion of the principal, leaving the loan active
         vm.prank(address(loanRouter));
         stakedUsdai.onLoanRepayment(
-            loanTerms, loanTermsHash, 0, principal - principalRepaid, principalRepaid, 500 ether, 0
+            loanTerms, loanTermsHash, 0, principal - principalRepaid, principalRepaid, 500 ether, 0, RATE_10_PCT
         );
 
         // The pool rate reflects the loan's new, lower balance
@@ -188,8 +188,7 @@ contract LoanRouterPositionManagerTest is BaseLoanRouterTest {
 
         /* Point the rate spec at a real model since the router validates its options at origination */
         loanTerms.interestRateSpec.model = _deploySimpleInterestRateModel();
-        loanTerms.interestRateSpec.options =
-            abi.encode(false, uint64(GRACE_PERIOD_DURATION), uint256(GRACE_PERIOD_RATE));
+        loanTerms.interestRateSpec.options = _rateModelOptions(0);
 
         bytes32 loanTermsHash = keccak256(abi.encode(block.chainid, loanTerms));
         uint64 expiration = loanTerms.expiration;

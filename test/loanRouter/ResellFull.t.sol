@@ -531,7 +531,7 @@ contract ResellFullTest is ResellBaseTest {
         /* Call the hook as the router */
         vm.prank(address(loanRouter));
         ILoanRouterV2Hooks(address(stakedUsdai)).onLoanResold(
-            oldTerms, newTerms, _loanHash(oldTerms), _loanHash(newTerms), 0, 0, 0
+            oldTerms, newTerms, _loanHash(oldTerms), _loanHash(newTerms), 0, 0, 0, 0
         );
     }
 
@@ -550,7 +550,7 @@ contract ResellFullTest is ResellBaseTest {
 
         /* Call the hook as the router with the old hash as the new hash */
         vm.prank(address(loanRouter));
-        ILoanRouterV2Hooks(address(stakedUsdai)).onLoanResold(oldTerms, newTerms, oldHash, oldHash, 0, 0, 0);
+        ILoanRouterV2Hooks(address(stakedUsdai)).onLoanResold(oldTerms, newTerms, oldHash, oldHash, 0, 0, 0, 0);
     }
 
     /*------------------------------------------------------------------------*/

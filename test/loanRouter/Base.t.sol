@@ -30,6 +30,9 @@ abstract contract BaseLoanRouterTest is BaseTest {
     uint256 internal constant GRACE_PERIOD_RATE = 1585489599; // 5% APR in per-second rate (scaled by 1e18)
     uint256 internal constant RATE_10_PCT = 3171469679; // 10% APR (per-second, 1e18 scaled)
 
+    /* Interest rate model options version */
+    uint8 internal constant RATE_MODEL_OPTIONS_VERSION = 3;
+
     /* Number of NFTs minted for collateral */
     uint256 internal constant NUM_TOKEN_IDS = 128;
 
@@ -233,7 +236,20 @@ abstract contract BaseLoanRouterTest is BaseTest {
         terms.interestRateSpec.model = rateModel;
 
         /* Set the grace period options */
-        terms.interestRateSpec.options = abi.encode(false, uint64(GRACE_PERIOD_DURATION), uint256(GRACE_PERIOD_RATE));
+        terms.interestRateSpec.options = _rateModelOptions(0);
+    }
+
+    /**
+     * @notice Encode the interest rate model options with a grace period interest delay
+     * @param interestDelay Time after a repayment deadline with no grace period interest in seconds
+     * @return Encoded interest rate model options
+     */
+    function _rateModelOptions(
+        uint64 interestDelay
+    ) internal pure returns (bytes memory) {
+        return abi.encode(
+            RATE_MODEL_OPTIONS_VERSION, false, uint64(GRACE_PERIOD_DURATION), interestDelay, uint256(GRACE_PERIOD_RATE)
+        );
     }
 
     /**
@@ -252,6 +268,21 @@ abstract contract BaseLoanRouterTest is BaseTest {
     ) internal returns (ILoanRouterV2.LoanTermsV2 memory terms, bytes32 loanTermsHash) {
         /* Build the loan terms */
         terms = _loanTerms(principal, rate, tokenIds);
+
+        /* Originate the loan */
+        loanTermsHash = _originateTerms(terms);
+    }
+
+    /**
+     * @notice Originate single-tranche USDai loan terms through the real LoanRouterV2 with StakedUSDai as the lender
+     * @param terms Loan terms
+     * @return loanTermsHash Loan terms hash
+     */
+    function _originateTerms(
+        ILoanRouterV2.LoanTermsV2 memory terms
+    ) internal returns (bytes32 loanTermsHash) {
+        /* Read the principal */
+        uint256 principal = terms.trancheSpecs[0].amount;
 
         /* Hash the loan terms */
         loanTermsHash = _loanHash(terms);
@@ -310,7 +341,7 @@ abstract contract BaseLoanRouterTest is BaseTest {
         /* Point the fee and rate specs at real models */
         terms.feeSpecs[0].model = feeModel;
         terms.interestRateSpec.model = rateModel;
-        terms.interestRateSpec.options = abi.encode(false, uint64(GRACE_PERIOD_DURATION), uint256(GRACE_PERIOD_RATE));
+        terms.interestRateSpec.options = _rateModelOptions(0);
 
         /* Hash the loan terms */
         loanTermsHash = _loanHash(terms);
