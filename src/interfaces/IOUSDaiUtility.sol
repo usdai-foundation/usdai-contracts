@@ -17,7 +17,9 @@ interface IOUSDaiUtility {
         Deposit,
         DepositAndStake,
         Stake,
-        Withdraw
+        Withdraw,
+        DepositAndStakeWithReferral,
+        StakeWithReferral
     }
 
     /*------------------------------------------------------------------------*/
@@ -114,6 +116,26 @@ interface IOUSDaiUtility {
     );
 
     /**
+     * @notice Composer referred deposit and stake event
+     * @param dstEid Destination chain EID
+     * @param depositToken Deposit token
+     * @param recipient Recipient address
+     * @param depositAmount Amount of deposit token
+     * @param usdaiAmount Amount of USDai received
+     * @param susdaiAmount Amount of Staked USDai received
+     * @param referral Referral code
+     */
+    event ComposerReferredDepositAndStake(
+        uint32 indexed dstEid,
+        address indexed depositToken,
+        bytes32 indexed recipient,
+        uint256 depositAmount,
+        uint256 usdaiAmount,
+        uint256 susdaiAmount,
+        uint16 referral
+    );
+
+    /**
      * @notice Composer stake event
      * @param dstEid Destination chain EID
      * @param recipient Recipient address
@@ -121,6 +143,18 @@ interface IOUSDaiUtility {
      * @param susdaiAmount Amount of Staked USDai received
      */
     event ComposerStake(uint32 indexed dstEid, bytes32 indexed recipient, uint256 usdaiAmount, uint256 susdaiAmount);
+
+    /**
+     * @notice Composer referred stake event
+     * @param dstEid Destination chain EID
+     * @param recipient Recipient address
+     * @param usdaiAmount Amount of USDai staked
+     * @param susdaiAmount Amount of Staked USDai received
+     * @param referral Referral code
+     */
+    event ComposerReferredStake(
+        uint32 indexed dstEid, bytes32 indexed recipient, uint256 usdaiAmount, uint256 susdaiAmount, uint16 referral
+    );
 
     /**
      * @notice Action failed event

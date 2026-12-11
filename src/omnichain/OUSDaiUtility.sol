@@ -320,12 +320,27 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
      * @param depositToken Deposit token (must be USDai base token)
      * @param depositAmount Deposit token amount
      * @param data Additional compose data
+     * @param withReferral True if the data includes a referral code
      * @return success True if the deposit and stake was successful, false otherwise
      */
-    function _depositAndStake(address depositToken, uint256 depositAmount, bytes memory data) internal returns (bool) {
+    function _depositAndStake(
+        address depositToken,
+        uint256 depositAmount,
+        bytes memory data,
+        bool withReferral
+    ) internal returns (bool) {
         /* Decode the message */
-        (uint256 minShares, SendParam memory sendParam, address refundTo, uint256 nativeFee) =
-            abi.decode(data, (uint256, SendParam, address, uint256));
+        uint256 minShares;
+        SendParam memory sendParam;
+        address refundTo;
+        uint256 nativeFee;
+        uint16 referral;
+        if (withReferral) {
+            (minShares, sendParam, refundTo, nativeFee, referral) =
+                abi.decode(data, (uint256, SendParam, address, uint256, uint16));
+        } else {
+            (minShares, sendParam, refundTo, nativeFee) = abi.decode(data, (uint256, SendParam, address, uint256));
+        }
 
         /* Get the destination address */
         address to = address(uint160(uint256(sendParam.to)));
@@ -351,16 +366,11 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
             /* Approve the staked USDai contract to spend the USDai */
             _usdai.approve(address(_stakedUsdai), usdaiAmount);
 
-            try _stakedUsdai.deposit(usdaiAmount, address(this), minShares) returns (uint256 susdaiAmount) {
+            try _stakedUsdai.deposit(usdaiAmount, address(this), minShares, referral) returns (uint256 susdaiAmount) {
                 /* Handle local vs cross-chain destination */
                 if (sendParam.dstEid == 0) {
                     /* Transfer the staked USDai to recipient */
                     IERC20(address(_stakedUsdai)).transfer(to, susdaiAmount);
-
-                    /* Emit the deposit and stake event */
-                    emit ComposerDepositAndStake(
-                        sendParam.dstEid, depositToken, sendParam.to, depositAmount, usdaiAmount, susdaiAmount
-                    );
                 } else {
                     /* Update the sendParam with the staked USDai amount */
                     sendParam.amountLD = susdaiAmount;
@@ -368,17 +378,24 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
                     /* Send the staked USDai to destination chain */
                     try _stakedUsdaiOAdapter.send{value: nativeFee}(
                         sendParam, MessagingFee({nativeFee: nativeFee, lzTokenFee: 0}), payable(refundTo)
-                    ) {
-                        /* Emit the deposit and stake event */
-                        emit ComposerDepositAndStake(
-                            sendParam.dstEid, depositToken, sendParam.to, depositAmount, usdaiAmount, susdaiAmount
-                        );
-                    } catch (bytes memory reason) {
+                    ) {} catch (bytes memory reason) {
                         /* Transfer the staked USDai to the refund recipient */
                         _refund(IERC20(address(_stakedUsdai)), refundTo, susdaiAmount, "Send", reason);
 
                         return false;
                     }
+                }
+
+                /* Emit the deposit and stake event */
+                emit ComposerDepositAndStake(
+                    sendParam.dstEid, depositToken, sendParam.to, depositAmount, usdaiAmount, susdaiAmount
+                );
+
+                /* Emit the referred deposit and stake event if a referral code was provided */
+                if (referral != 0x0000) {
+                    emit ComposerReferredDepositAndStake(
+                        sendParam.dstEid, depositToken, sendParam.to, depositAmount, usdaiAmount, susdaiAmount, referral
+                    );
                 }
             } catch (bytes memory reason) {
                 _refund(_usdai, refundTo, usdaiAmount, "Stake", reason);
@@ -400,12 +417,27 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
      * @param depositToken Deposit token (must be USDai)
      * @param depositAmount Deposit token amount
      * @param data Additional compose data
+     * @param withReferral True if the data includes a referral code
      * @return success True if the stake was successful, false otherwise
      */
-    function _stake(address depositToken, uint256 depositAmount, bytes memory data) internal returns (bool) {
+    function _stake(
+        address depositToken,
+        uint256 depositAmount,
+        bytes memory data,
+        bool withReferral
+    ) internal returns (bool) {
         /* Decode the message */
-        (uint256 minShares, SendParam memory sendParam, address refundTo, uint256 nativeFee) =
-            abi.decode(data, (uint256, SendParam, address, uint256));
+        uint256 minShares;
+        SendParam memory sendParam;
+        address refundTo;
+        uint256 nativeFee;
+        uint16 referral;
+        if (withReferral) {
+            (minShares, sendParam, refundTo, nativeFee, referral) =
+                abi.decode(data, (uint256, SendParam, address, uint256, uint16));
+        } else {
+            (minShares, sendParam, refundTo, nativeFee) = abi.decode(data, (uint256, SendParam, address, uint256));
+        }
 
         /* Get the destination address */
         address to = address(uint160(uint256(sendParam.to)));
@@ -426,14 +458,11 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
         /* Approve the staked USDai contract to spend the USDai */
         _usdai.approve(address(_stakedUsdai), depositAmount);
 
-        try _stakedUsdai.deposit(depositAmount, address(this), minShares) returns (uint256 susdaiAmount) {
+        try _stakedUsdai.deposit(depositAmount, address(this), minShares, referral) returns (uint256 susdaiAmount) {
             /* Handle local vs cross-chain destination */
             if (sendParam.dstEid == 0) {
                 /* Transfer the staked USDai to recipient */
                 IERC20(address(_stakedUsdai)).transfer(to, susdaiAmount);
-
-                /* Emit the stake event */
-                emit ComposerStake(sendParam.dstEid, sendParam.to, depositAmount, susdaiAmount);
             } else {
                 /* Update the sendParam with the staked USDai amount */
                 sendParam.amountLD = susdaiAmount;
@@ -441,15 +470,20 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
                 /* Send the staked USDai to destination chain */
                 try _stakedUsdaiOAdapter.send{value: nativeFee}(
                     sendParam, MessagingFee({nativeFee: nativeFee, lzTokenFee: 0}), payable(refundTo)
-                ) {
-                    /* Emit the stake event */
-                    emit ComposerStake(sendParam.dstEid, sendParam.to, depositAmount, susdaiAmount);
-                } catch (bytes memory reason) {
+                ) {} catch (bytes memory reason) {
                     /* Transfer the staked USDai to the refund recipient */
                     _refund(IERC20(address(_stakedUsdai)), refundTo, susdaiAmount, "Send", reason);
 
                     return false;
                 }
+            }
+
+            /* Emit the stake event */
+            emit ComposerStake(sendParam.dstEid, sendParam.to, depositAmount, susdaiAmount);
+
+            /* Emit the referred stake event if a referral code was provided */
+            if (referral != 0x0000) {
+                emit ComposerReferredStake(sendParam.dstEid, sendParam.to, depositAmount, susdaiAmount, referral);
             }
         } catch (bytes memory reason) {
             _refund(IERC20(depositToken), refundTo, depositAmount, "Stake", reason);
@@ -496,11 +530,15 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
         if (actionType == ActionType.Deposit) {
             _deposit(depositToken, amountLD, data);
         } else if (actionType == ActionType.DepositAndStake) {
-            _depositAndStake(depositToken, amountLD, data);
+            _depositAndStake(depositToken, amountLD, data, false);
         } else if (actionType == ActionType.Stake) {
-            _stake(depositToken, amountLD, data);
+            _stake(depositToken, amountLD, data, false);
         } else if (actionType == ActionType.Withdraw) {
             _withdraw(depositToken, amountLD, data);
+        } else if (actionType == ActionType.DepositAndStakeWithReferral) {
+            _depositAndStake(depositToken, amountLD, data, true);
+        } else if (actionType == ActionType.StakeWithReferral) {
+            _stake(depositToken, amountLD, data, true);
         } else {
             revert UnknownAction();
         }
@@ -521,11 +559,15 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
         if (actionType == ActionType.Deposit) {
             if (!_deposit(depositToken, depositAmount, data)) revert DepositFailed();
         } else if (actionType == ActionType.DepositAndStake) {
-            if (!_depositAndStake(depositToken, depositAmount, data)) revert DepositAndStakeFailed();
+            if (!_depositAndStake(depositToken, depositAmount, data, false)) revert DepositAndStakeFailed();
         } else if (actionType == ActionType.Stake) {
-            if (!_stake(depositToken, depositAmount, data)) revert StakeFailed();
+            if (!_stake(depositToken, depositAmount, data, false)) revert StakeFailed();
         } else if (actionType == ActionType.Withdraw) {
             if (!_withdraw(depositToken, depositAmount, data)) revert WithdrawFailed();
+        } else if (actionType == ActionType.DepositAndStakeWithReferral) {
+            if (!_depositAndStake(depositToken, depositAmount, data, true)) revert DepositAndStakeFailed();
+        } else if (actionType == ActionType.StakeWithReferral) {
+            if (!_stake(depositToken, depositAmount, data, true)) revert StakeFailed();
         } else {
             revert UnknownAction();
         }

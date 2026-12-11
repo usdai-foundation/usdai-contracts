@@ -13,6 +13,7 @@ import {
 import {OFTComposeMsgCodec} from "@layerzerolabs/lz-evm-oapp-v2/contracts/oft/libs/OFTComposeMsgCodec.sol";
 
 import {IOUSDaiUtility} from "src/interfaces/IOUSDaiUtility.sol";
+import {IStakedUSDai} from "src/interfaces/IStakedUSDai.sol";
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
@@ -565,5 +566,291 @@ contract OUSDaiUtilityDepositAndStakeTest is OmnichainBaseTest {
 
         // Assert the shares went to the truncated address the recipient topic contains
         assertGt(IERC20(address(stakedUsdai)).balanceOf(user), 0);
+    }
+
+    function test__OUSDaiUtilityDepositUsdAndStakeWithReferral() public {
+        vm.startPrank(user);
+
+        // Referral code
+        uint16 referral = 0x0539;
+
+        // Shares the vault mints, less the amount it holds back on its first deposit
+        uint256 shares = initialBalance - 1e6;
+
+        // LZ receive option for sending staked USDai to away chain
+        bytes memory receiveOptions = OptionsBuilder.newOptions().addExecutorLzReceiveOption(500_000, 0);
+
+        // Send param for Staked USDai from home to away
+        SendParam memory susdaiSendParam = SendParam(
+            stakedUsdaiAwayEid,
+            addressToBytes32(user),
+            initialBalance, // will be updated with actual staked amount
+            /// forge-lint: disable-next-line
+            (shares / 10 ** 12) * 10 ** 12,
+            receiveOptions,
+            "",
+            ""
+        );
+
+        // Quote the fee for sending Staked USDai from home to away
+        MessagingFee memory fee = stakedUsdaiHomeOAdapter.quoteSend(susdaiSendParam, false);
+
+        // Data with a referral code
+        bytes memory data = abi.encode(shares, susdaiSendParam, user, fee.nativeFee, referral);
+
+        // Approve the USDAI utility to spend the USD
+        usdtHomeToken.approve(address(oUsdaiUtility), initialBalance);
+
+        // Expect the referred deposit and stake event with the away destination and the referral code
+        vm.expectEmit(true, true, true, true, address(oUsdaiUtility));
+        emit IOUSDaiUtility.ComposerReferredDepositAndStake(
+            stakedUsdaiAwayEid,
+            address(usdtHomeToken),
+            addressToBytes32(user),
+            initialBalance,
+            initialBalance,
+            shares,
+            referral
+        );
+
+        // Deposit and stake the USD and send staked tokens to away chain
+        oUsdaiUtility.localCompose{value: fee.nativeFee}(
+            IOUSDaiUtility.ActionType.DepositAndStakeWithReferral, address(usdtHomeToken), initialBalance, data
+        );
+
+        // Verify that the staked USDai was sent to away chain
+        verifyPackets(stakedUsdaiAwayEid, addressToBytes32(address(stakedUsdaiAwayOAdapter)));
+
+        // Assert that the Staked USDai away token was minted to the user
+        /// forge-lint: disable-next-line
+        assertEq(stakedUsdaiAwayToken.balanceOf(user), (shares / 10 ** 12) * 10 ** 12);
+
+        vm.stopPrank();
+    }
+
+    function test__OUSDaiUtilityDepositUsdAndStakeWithReferral_LocalSource_LocalDestination() public {
+        vm.startPrank(user);
+
+        // Referral code
+        uint16 referral = 0x0539;
+
+        // Shares the vault mints, less the amount it holds back on its first deposit
+        uint256 shares = initialBalance - 1e6;
+
+        // Send param
+        SendParam memory susdaiSendParam = SendParam(0, addressToBytes32(user), 0, 0, "", "", "");
+
+        // Data with a referral code
+        bytes memory data = abi.encode(shares, susdaiSendParam, user, uint256(0), referral);
+
+        // Approve the USDAI utility to spend the USD
+        usdtHomeToken.approve(address(oUsdaiUtility), initialBalance);
+
+        // Expect the vault's referred deposit event with the utility as depositor
+        vm.expectEmit(true, true, false, true, address(stakedUsdai));
+        emit IStakedUSDai.ReferredDeposit(
+            address(oUsdaiUtility), address(oUsdaiUtility), initialBalance, shares, referral
+        );
+
+        // Expect the deposit and stake event
+        vm.expectEmit(true, true, true, true, address(oUsdaiUtility));
+        emit IOUSDaiUtility.ComposerDepositAndStake(
+            0, address(usdtHomeToken), addressToBytes32(user), initialBalance, initialBalance, shares
+        );
+
+        // Expect the referred deposit and stake event with the referral code
+        vm.expectEmit(true, true, true, true, address(oUsdaiUtility));
+        emit IOUSDaiUtility.ComposerReferredDepositAndStake(
+            0, address(usdtHomeToken), addressToBytes32(user), initialBalance, initialBalance, shares, referral
+        );
+
+        // Deposit the USD
+        oUsdaiUtility.localCompose(
+            IOUSDaiUtility.ActionType.DepositAndStakeWithReferral, address(usdtHomeToken), initialBalance, data
+        );
+
+        // Assert that the sUSDAI home token was minted to the user
+        assertEq(IERC20(address(stakedUsdai)).balanceOf(user), shares);
+
+        vm.stopPrank();
+    }
+
+    function test__OUSDaiUtilityDepositUsdAndStakeWithReferral_FromCompose_LocalDestination() public {
+        // Amount of base token the utility deposits and stakes
+        uint256 amount = initialBalance;
+
+        // Credit the utility with the base token as the source adapter would
+        vm.prank(address(usdtHomeOAdapter));
+        usdtHomeToken.mint(address(oUsdaiUtility), amount);
+
+        // Referral code
+        uint16 referral = 0x0539;
+
+        // Shares the vault mints, less the amount it holds back on its first deposit
+        uint256 shares = amount - 1e6;
+
+        // Send param for a local destination
+        SendParam memory sendParam = SendParam(0, addressToBytes32(user), 0, 0, "", "", "");
+
+        // Deposit and stake payload with a referral code
+        bytes memory composeMsg = abi.encode(
+            IOUSDaiUtility.ActionType.DepositAndStakeWithReferral,
+            abi.encode(shares, sendParam, user, uint256(0), referral)
+        );
+
+        // Encode the composer message with the base token adapter as source
+        bytes memory message =
+            OFTComposeMsgCodec.encode(1, usdtHomeEid, amount, abi.encodePacked(addressToBytes32(user), composeMsg));
+
+        // Expect the referred deposit and stake event with the referral code
+        vm.expectEmit(true, true, true, true, address(oUsdaiUtility));
+        emit IOUSDaiUtility.ComposerReferredDepositAndStake(
+            0, address(usdtHomeToken), addressToBytes32(user), amount, amount, shares, referral
+        );
+
+        // Execute the compose from the utility endpoint
+        vm.prank(address(endpoints[usdtHomeEid]));
+        oUsdaiUtility.lzCompose(address(usdtHomeOAdapter), bytes32(0), message, address(0), "");
+
+        // Assert that the sUSDAI home token was minted to the user
+        assertEq(IERC20(address(stakedUsdai)).balanceOf(user), shares);
+    }
+
+    function test__OUSDaiUtilityDepositUsdAndStakeWithReferral_ZeroReferral_DoesNotEmitReferredDepositAndStake()
+        public
+    {
+        vm.startPrank(user);
+
+        // Shares the vault mints, less the amount it holds back on its first deposit
+        uint256 shares = initialBalance - 1e6;
+
+        // Send param
+        SendParam memory susdaiSendParam = SendParam(0, addressToBytes32(user), 0, 0, "", "", "");
+
+        // Data with a zero referral code
+        bytes memory data = abi.encode(shares, susdaiSendParam, user, uint256(0), uint16(0));
+
+        // Approve the USDAI utility to spend the USD
+        usdtHomeToken.approve(address(oUsdaiUtility), initialBalance);
+
+        // Expect no referred deposit event from the vault
+        vm.expectEmit(false, false, false, false, address(stakedUsdai), 0);
+        emit IStakedUSDai.ReferredDeposit(address(0), address(0), 0, 0, 0);
+
+        // Expect no referred deposit and stake event
+        vm.expectEmit(false, false, false, false, address(oUsdaiUtility), 0);
+        emit IOUSDaiUtility.ComposerReferredDepositAndStake(0, address(0), bytes32(0), 0, 0, 0, 0);
+
+        // Deposit the USD
+        oUsdaiUtility.localCompose(
+            IOUSDaiUtility.ActionType.DepositAndStakeWithReferral, address(usdtHomeToken), initialBalance, data
+        );
+
+        // Assert that the sUSDAI home token was minted to the user
+        assertEq(IERC20(address(stakedUsdai)).balanceOf(user), shares);
+
+        vm.stopPrank();
+    }
+
+    function test__OUSDaiUtilityDepositUsdAndStake_DoesNotEmitReferredDepositAndStake() public {
+        vm.startPrank(user);
+
+        // Send param
+        SendParam memory susdaiSendParam = SendParam(0, addressToBytes32(user), 0, 0, "", "", "");
+
+        // Data without a referral code
+        bytes memory data = abi.encode(initialBalance - 1e6, susdaiSendParam, user, uint256(0));
+
+        // Approve the USDAI utility to spend the USD
+        usdtHomeToken.approve(address(oUsdaiUtility), initialBalance);
+
+        // Expect no referred deposit event from the vault
+        vm.expectEmit(false, false, false, false, address(stakedUsdai), 0);
+        emit IStakedUSDai.ReferredDeposit(address(0), address(0), 0, 0, 0);
+
+        // Expect no referred deposit and stake event
+        vm.expectEmit(false, false, false, false, address(oUsdaiUtility), 0);
+        emit IOUSDaiUtility.ComposerReferredDepositAndStake(0, address(0), bytes32(0), 0, 0, 0, 0);
+
+        // Deposit the USD
+        oUsdaiUtility.localCompose(
+            IOUSDaiUtility.ActionType.DepositAndStake, address(usdtHomeToken), initialBalance, data
+        );
+
+        // Assert that the sUSDAI home token was minted to the user
+        assertEq(IERC20(address(stakedUsdai)).balanceOf(user), initialBalance - 1e6);
+
+        vm.stopPrank();
+    }
+
+    function test__OUSDaiUtilityDepositUsdAndStakeWithReferral_InvalidStake_LocalSource() public {
+        vm.startPrank(user);
+
+        // Send param
+        SendParam memory susdaiSendParam = SendParam(0, addressToBytes32(user), 0, 0, "", "", "");
+
+        // Data - invalid minShares (too high)
+        bytes memory data = abi.encode(initialBalance, susdaiSendParam, user, uint256(0), uint16(0x0539));
+
+        // Approve the USDAI utility to spend the USD
+        usdtHomeToken.approve(address(oUsdaiUtility), initialBalance);
+
+        // Deposit the USD - should revert
+        vm.expectRevert(IOUSDaiUtility.DepositAndStakeFailed.selector);
+        oUsdaiUtility.localCompose(
+            IOUSDaiUtility.ActionType.DepositAndStakeWithReferral, address(usdtHomeToken), initialBalance, data
+        );
+
+        vm.stopPrank();
+    }
+
+    function test__OUSDaiUtilityDepositUsdAndStakeWithReferral_SendFails_DoesNotEmitReferredDepositAndStake() public {
+        // Amount of base token the utility deposits and stakes
+        uint256 amount = initialBalance;
+
+        // Credit the utility with the base token as the source adapter would
+        vm.prank(address(usdtHomeOAdapter));
+        usdtHomeToken.mint(address(oUsdaiUtility), amount);
+
+        // Shares the vault mints, less the amount it holds back on its first deposit
+        uint256 shares = amount - 1e6;
+
+        // LZ receive option for the onward staked USDai send
+        bytes memory receiveOptions = OptionsBuilder.newOptions().addExecutorLzReceiveOption(500_000, 0);
+
+        // Cross-chain send param addressed to the user
+        SendParam memory sendParam =
+            SendParam(stakedUsdaiAwayEid, addressToBytes32(user), shares, 0, receiveOptions, "", "");
+
+        // Refund recipient distinct from the destination
+        address refundTo = address(0xF00D);
+
+        // Deposit and stake payload with a referral code, declaring no onward fee so the send itself is unfunded
+        bytes memory composeMsg = abi.encode(
+            IOUSDaiUtility.ActionType.DepositAndStakeWithReferral,
+            abi.encode(uint256(0), sendParam, refundTo, uint256(0), uint16(0x0539))
+        );
+
+        // Encode the composer message with the base token adapter as source
+        bytes memory message =
+            OFTComposeMsgCodec.encode(1, usdtHomeEid, amount, abi.encodePacked(addressToBytes32(user), composeMsg));
+
+        // Expect no deposit and stake event
+        vm.expectEmit(false, false, false, false, address(oUsdaiUtility), 0);
+        emit IOUSDaiUtility.ComposerDepositAndStake(0, address(0), bytes32(0), 0, 0, 0);
+
+        // Expect no referred deposit and stake event
+        vm.expectEmit(false, false, false, false, address(oUsdaiUtility), 0);
+        emit IOUSDaiUtility.ComposerReferredDepositAndStake(0, address(0), bytes32(0), 0, 0, 0, 0);
+
+        // Execute the compose with no native value, so the onward send cannot pay its fee
+        vm.prank(address(endpoints[usdtHomeEid]));
+        oUsdaiUtility.lzCompose(address(usdtHomeOAdapter), bytes32(0), message, address(0), "");
+
+        // Assert the minted shares went to the refund recipient
+        assertEq(IERC20(address(stakedUsdai)).balanceOf(refundTo), shares);
+
+        // Assert the destination address received nothing
+        assertEq(IERC20(address(stakedUsdai)).balanceOf(user), 0);
     }
 }
