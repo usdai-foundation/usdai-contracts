@@ -56,7 +56,7 @@ contract StakedUSDai is
     /**
      * @notice Implementation version
      */
-    string public constant IMPLEMENTATION_VERSION = "1.17";
+    string public constant IMPLEMENTATION_VERSION = "1.18";
 
     /**
      * @notice Fixed point scale
