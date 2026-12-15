@@ -1,3 +1,7 @@
+* OUSDaiUtility v2.1 - 12/14/2026
+    * Add support for deposit and stake with referral, and stake with referral
+      actions.
+
 * StakedUSDai v1.18 - 12/14/2026
     * Add support for rate parameter in loan hooks to
       `LoanRouterPositionManager`.
