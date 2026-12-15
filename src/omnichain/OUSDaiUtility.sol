@@ -27,7 +27,7 @@ contract OUSDaiUtility is ILayerZeroComposer, ReentrancyGuardUpgradeable, IOUSDa
     /**
      * @notice Implementation version
      */
-    string public constant IMPLEMENTATION_VERSION = "2.0";
+    string public constant IMPLEMENTATION_VERSION = "2.1";
 
     /*------------------------------------------------------------------------*/
     /* Immutable state */
