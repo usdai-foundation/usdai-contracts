@@ -1,4 +1,4 @@
-# AGENTS.md
+# Scope
 
 ## Intended design
 
